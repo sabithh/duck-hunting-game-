@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Duck Hunt - Hand Gesture Edition</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background: #000;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #gameContainer {
+            position: relative;
+            max-width: 1200px;
+            width: 100%;
+            height: 90vh;
+            background: linear-gradient(to bottom, #87CEEB 0%, #87CEEB 60%, #90EE90 60%, #228B22 100%);
+            border: 8px solid #8B4513;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+        }
+
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            cursor: none;
+        }
+
+        #videoFeed {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 160px;
+            height: 120px;
+            border: 3px solid #fff;
+            border-radius: 8px;
+            transform: scaleX(-1);
+            z-index: 10;
+            display: none;
+        }
+
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            color: #fff;
+            text-shadow: 2px 2px #000;
+            font-size: 14px;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        #score {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+        }
+
+        #round {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+        }
+
+        #ammo {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+        }
+
+        .bullet {
+            width: 20px;
+            height: 30px;
+            background: #FFD700;
+            border: 2px solid #FFA500;
+            border-radius: 4px;
+        }
+
+        .bullet.used {
+            background: #555;
+            border-color: #333;
+        }
+
+        #startScreen,
+        #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #fff;
+            z-index: 20;
+        }
+
+        h1 {
+            font-size: 48px;
+            margin-bottom: 30px;
+            color: #FFD700;
+            text-shadow: 4px 4px #000;
+        }
+
+        .button {
+            background: #FF4500;
+            color: #fff;
+            border: 4px solid #8B0000;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-family: 'Press Start 2P', cursive;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+        }
+
+        .button:hover {
+            background: #FF6347;
+            transform: scale(1.1);
+        }
+
+        #handStatus {
+            position: absolute;
+            top: 50px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #0f0;
+        }
+
+        #handStatus.disconnected {
+            color: #f00;
+        }
+
+        .message {
+            font-size: 24px;
+            margin: 20px;
+            text-align: center;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 20px;
+            color: #fff;
+            z-index: 25;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div id="gameContainer">
+        <video id="videoFeed" autoplay playsinline></video>
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="ui">
+            <div id="score">SCORE: <span id="scoreValue">0</span></div>
+            <div id="round">ROUND: <span id="roundValue">1</span></div>
+            <div id="handStatus" class="disconnected">HAND: NOT DETECTED</div>
+            <div id="ammo">
+                <div class="bullet"></div>
+                <div class="bullet"></div>
+                <div class="bullet"></div>
+            </div>
+        </div>
+
+        <div id="loading">Loading hand tracking...</div>
+
+        <div id="startScreen" class="hidden">
+            <h1>🦆 DUCK HUNT 🦆</h1>
+            <div class="message">Use your hand to aim and shoot!</div>
+            <div class="message" style="font-size: 14px;">👉 Point to aim | ✊ Close hand to shoot</div>
+            <button class="button" onclick="game.start()">START GAME</button>
+            <button class="button" onclick="game.toggleVideo()">TOGGLE CAMERA</button>
+        </div>
+
+        <div id="gameOverScreen" class="hidden">
+            <h1>GAME OVER</h1>
+            <div class="message">Final Score: <span id="finalScore">0</span></div>
+            <div class="message">High Score: <span id="highScore">0</span></div>
+            <button class="button" onclick="game.restart()">PLAY AGAIN</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const videoElement = document.getElementById('videoFeed');
+
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Game state
+        const game = {
+            state: 'LOADING',
+            score: 0,
+            highScore: localStorage.getItem('duckHuntHighScore') || 0,
+            round: 1,
+            ducks: [],
+            effects: [],
+            ammo: 3,
+            maxAmmo: 3,
+            ducksShot: 0,
+            ducksRequired: 5,
+            handPosition: { x: canvas.width / 2, y: canvas.height / 2 },
+            handDetected: false,
+            isHandClosed: false,
+            prevHandClosed: false,
+            lastShotTime: 0,
+            shotCooldown: 300, // milliseconds between shots
+            videoVisible: false,
+            // Recoil/shake effect
+            shakeX: 0,
+            shakeY: 0,
+            shakeIntensity: 0,
+
+            start() {
+                this.state = 'PLAYING';
+                this.score = 0;
+                this.round = 1;
+                this.ducks = [];
+                this.effects = [];
+                this.ammo = this.maxAmmo;
+                this.ducksShot = 0;
+                document.getElementById('startScreen').classList.add('hidden');
+                document.getElementById('scoreValue').textContent = this.score;
+                document.getElementById('roundValue').textContent = this.round;
+                this.updateAmmoDisplay();
+                this.spawnDuck();
+            },
+
+            restart() {
+                document.getElementById('gameOverScreen').classList.add('hidden');
+                this.start();
+            },
+
+            gameOver() {
+                this.state = 'GAME_OVER';
+                if (this.score > this.highScore) {
+                    this.highScore = this.score;
+                    localStorage.setItem('duckHuntHighScore', this.highScore);
+                }
+                document.getElementById('finalScore').textContent = this.score;
+                document.getElementById('highScore').textContent = this.highScore;
+                document.getElementById('gameOverScreen').classList.remove('hidden');
+            },
+
+            nextRound() {
+                this.round++;
+                this.ducksShot = 0;
+                this.ammo = this.maxAmmo;
+                this.ducksRequired = Math.min(10, 5 + this.round);
+                document.getElementById('roundValue').textContent = this.round;
+                this.updateAmmoDisplay();
+                setTimeout(() => this.spawnDuck(), 1000);
+            },
+
+            spawnDuck() {
+                if (this.state !== 'PLAYING') return;
+
+                const speed = 2 + this.round * 0.5;
+                const direction = Math.random() > 0.5 ? 1 : -1;
+                const startX = direction > 0 ? -50 : canvas.width + 50;
+                const startY = canvas.height * 0.4 + Math.random() * canvas.height * 0.3;
+                const amplitude = 30 + Math.random() * 50;
+                const frequency = 0.01 + Math.random() * 0.02;
+
+                this.ducks.push({
+                    x: startX,
+                    y: startY,
+                    speed: speed * direction,
+                    amplitude: amplitude,
+                    frequency: frequency,
+                    offset: Math.random() * Math.PI * 2,
+                    width: 60,
+                    height: 50,
+                    hit: false,
+                    falling: false,
+                    fallSpeed: 0,
+                    rotation: 0,
+                    frame: 0,
+                    color: ['#8B4513', '#A0522D', '#CD853F'][Math.floor(Math.random() * 3)]
+                });
+            },
+
+            shoot() {
+                if (this.state !== 'PLAYING' || this.ammo <= 0) return;
+
+                // Check cooldown to prevent rapid-fire accidental shots
+                const now = Date.now();
+                if (now - this.lastShotTime < this.shotCooldown) return;
+                this.lastShotTime = now;
+
+                this.ammo--;
+                this.updateAmmoDisplay();
+
+                // Trigger recoil shake effect
+                this.shakeIntensity = 15; // Strong shake on shoot
+                this.shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+                this.shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+
+                // Add muzzle flash effect
+                this.effects.push({
+                    type: 'flash',
+                    x: this.handPosition.x,
+                    y: this.handPosition.y,
+                    life: 10
+                });
+
+                // Check for hits
+                let hit = false;
+                for (let duck of this.ducks) {
+                    if (duck.hit || duck.falling) continue;
+
+                    const dx = this.handPosition.x - duck.x;
+                    const dy = this.handPosition.y - duck.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < 50) {
+                        duck.hit = true;
+                        duck.falling = true;
+                        this.score += 100 * this.round;
+                        this.ducksShot++;
+                        document.getElementById('scoreValue').textContent = this.score;
+
+                        // Add explosion effect
+                        this.effects.push({
+                            type: 'explosion',
+                            x: duck.x,
+                            y: duck.y,
+                            life: 20,
+                            particles: this.createParticles(duck.x, duck.y)
+                        });
+                        hit = true;
+                        break;
+                    }
+                }
+
+                // Play sound effect (simulated)
+                console.log(hit ? '💥 HIT!' : '❌ MISS!');
+
+                // If out of ammo, check round status
+                if (this.ammo === 0) {
+                    setTimeout(() => {
+                        this.ducks = this.ducks.filter(d => !d.falling || d.y < canvas.height);
+
+                        if (this.ducksShot >= this.ducksRequired) {
+                            this.nextRound();
+                        } else {
+                            this.gameOver();
+                        }
+                    }, 1500);
+                }
+            },
+
+            createParticles(x, y) {
+                const particles = [];
+                for (let i = 0; i < 8; i++) {
+                    const angle = (Math.PI * 2 * i) / 8;
+                    particles.push({
+                        x: x,
+                        y: y,
+                        vx: Math.cos(angle) * 3,
+                        vy: Math.sin(angle) * 3
+                    });
+                }
+                return particles;
+            },
+
+            updateAmmoDisplay() {
+                const bullets = document.querySelectorAll('.bullet');
+                bullets.forEach((bullet, index) => {
+                    if (index < this.ammo) {
+                        bullet.classList.remove('used');
+                    } else {
+                        bullet.classList.add('used');
+                    }
+                });
+            },
+
+            toggleVideo() {
+                this.videoVisible = !this.videoVisible;
+                videoElement.style.display = this.videoVisible ? 'block' : 'none';
+            },
+
+            update() {
+                // Update ducks
+                for (let i = this.ducks.length - 1; i >= 0; i--) {
+                    const duck = this.ducks[i];
+
+                    if (duck.falling) {
+                        duck.fallSpeed += 0.5;
+                        duck.y += duck.fallSpeed;
+                        duck.rotation += 0.2;
+
+                        if (duck.y > canvas.height + 50) {
+                            this.ducks.splice(i, 1);
+                        }
+                    } else {
+                        duck.frame += 0.2;
+                        duck.x += duck.speed;
+                        duck.y += Math.sin(duck.x * duck.frequency + duck.offset) * duck.amplitude * 0.02;
+
+                        // Remove if off screen
+                        if ((duck.speed > 0 && duck.x > canvas.width + 100) ||
+                            (duck.speed < 0 && duck.x < -100)) {
+                            this.ducks.splice(i, 1);
+
+                            // Spawn new duck if we have ammo
+                            if (this.ammo > 0 && this.state === 'PLAYING') {
+                                setTimeout(() => this.spawnDuck(), 500);
+                            }
+                        }
+                    }
+                }
+
+                // Update effects
+                for (let i = this.effects.length - 1; i >= 0; i--) {
+                    const effect = this.effects[i];
+                    effect.life--;
+
+                    if (effect.type === 'explosion') {
+                        effect.particles.forEach(p => {
+                            p.x += p.vx;
+                            p.y += p.vy;
+                            p.vy += 0.2;
+                        });
+                    }
+
+                    if (effect.life <= 0) {
+                        this.effects.splice(i, 1);
+                    }
+                }
+
+                // Update recoil shake effect (decay over time)
+                if (this.shakeIntensity > 0) {
+                    this.shakeIntensity *= 0.85; // Decay shake
+                    this.shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+                    this.shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+
+                    // Stop shaking when intensity is very low
+                    if (this.shakeIntensity < 0.5) {
+                        this.shakeIntensity = 0;
+                        this.shakeX = 0;
+                        this.shakeY = 0;
+                    }
+                }
+            },
+
+            draw() {
+                // Clear canvas
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                if (this.state === 'LOADING') {
+                    return;
+                }
+
+                // Apply recoil shake effect
+                ctx.save();
+                ctx.translate(this.shakeX, this.shakeY);
+
+                // Draw clouds
+                this.drawClouds();
+
+                // Draw grass
+                this.drawGrass();
+
+                // Draw ducks
+                for (let duck of this.ducks) {
+                    this.drawDuck(duck);
+                }
+
+                // Draw effects
+                for (let effect of this.effects) {
+                    if (effect.type === 'flash') {
+                        ctx.save();
+                        ctx.globalAlpha = effect.life / 10;
+                        ctx.fillStyle = '#FFD700';
+                        ctx.beginPath();
+                        ctx.arc(effect.x, effect.y, 30, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.restore();
+                    } else if (effect.type === 'explosion') {
+                        ctx.fillStyle = '#FF4500';
+                        effect.particles.forEach(p => {
+                            ctx.beginPath();
+                            ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                            ctx.fill();
+                        });
+                    }
+                }
+
+                // Draw crosshair
+                if (this.handDetected) {
+                    this.drawCrosshair(this.handPosition.x, this.handPosition.y);
+                }
+
+                // Draw hand cursor (finger pointer)
+                if (this.handDetected) {
+                    this.drawHandCursor(this.handPosition.x, this.handPosition.y);
+                }
+
+                // Restore canvas after shake effect
+                ctx.restore();
+            },
+
+            drawDuck(duck) {
+                ctx.save();
+                ctx.translate(duck.x, duck.y);
+                if (duck.falling) {
+                    ctx.rotate(duck.rotation);
+                } else {
+                    ctx.scale(duck.speed > 0 ? 1 : -1, 1);
+                }
+
+                // Duck body
+                ctx.fillStyle = duck.color;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 30, 20, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Duck head
+                ctx.fillStyle = duck.color;
+                ctx.beginPath();
+                ctx.arc(-15, -10, 15, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Duck beak
+                ctx.fillStyle = '#FFA500';
+                ctx.beginPath();
+                ctx.moveTo(-25, -10);
+                ctx.lineTo(-35, -8);
+                ctx.lineTo(-25, -6);
+                ctx.fill();
+
+                // Duck eye
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(-18, -12, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Wings (animated)
+                if (!duck.falling) {
+                    const wingAngle = Math.sin(duck.frame * 0.5) * 0.5;
+                    ctx.fillStyle = duck.color;
+                    ctx.save();
+                    ctx.rotate(wingAngle);
+                    ctx.beginPath();
+                    ctx.ellipse(5, -5, 20, 8, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            },
+
+            drawCrosshair(x, y) {
+                ctx.strokeStyle = '#FF0000';
+                ctx.lineWidth = 2;
+
+                // Outer circle
+                ctx.beginPath();
+                ctx.arc(x, y, 25, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Inner circle
+                ctx.beginPath();
+                ctx.arc(x, y, 3, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Crosshair lines
+                ctx.beginPath();
+                ctx.moveTo(x - 30, y);
+                ctx.lineTo(x - 10, y);
+                ctx.moveTo(x + 10, y);
+                ctx.lineTo(x + 30, y);
+                ctx.moveTo(x, y - 30);
+                ctx.lineTo(x, y - 10);
+                ctx.moveTo(x, y + 10);
+                ctx.lineTo(x, y + 30);
+                ctx.stroke();
+            },
+
+            drawHandCursor(x, y) {
+                // Draw a hand pointer indicator with enhanced feedback
+                ctx.save();
+
+                if (this.isHandClosed) {
+                    // Shooting state - red pulsing circle
+                    ctx.globalAlpha = 0.8;
+                    const pulseSize = 15 + Math.sin(Date.now() * 0.02) * 5;
+                    ctx.fillStyle = '#FF4500';
+                    ctx.beginPath();
+                    ctx.arc(x, y, pulseSize, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Inner bright core
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = '#FFD700';
+                    ctx.beginPath();
+                    ctx.arc(x, y, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    // Ready state - green circle
+                    ctx.globalAlpha = 0.7;
+                    ctx.fillStyle = '#00FF00';
+                    ctx.beginPath();
+                    ctx.arc(x, y, 10, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Inner dot
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = '#FFF';
+                    ctx.beginPath();
+                    ctx.arc(x, y, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            },
+
+            drawClouds() {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                const time = Date.now() * 0.0001;
+
+                for (let i = 0; i < 3; i++) {
+                    const x = (canvas.width * 0.2 * i + time * 20) % canvas.width;
+                    const y = 50 + i * 40;
+
+                    ctx.beginPath();
+                    ctx.arc(x, y, 30, 0, Math.PI * 2);
+                    ctx.arc(x + 25, y, 35, 0, Math.PI * 2);
+                    ctx.arc(x + 50, y, 30, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            },
+
+            drawGrass() {
+                ctx.fillStyle = '#228B22';
+                for (let i = 0; i < 50; i++) {
+                    const x = (canvas.width / 50) * i;
+                    const height = 20 + Math.random() * 30;
+                    ctx.fillRect(x, canvas.height * 0.6 + Math.sin(i) * 5, 2, height);
+                }
+            }
+        };
+
+        // Hand tracking setup
+        let hands;
+        let camera;
+
+        async function setupHandTracking() {
+            hands = new Hands({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                }
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+
+            hands.onResults(onHandResults);
+
+            camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({ image: videoElement });
+                },
+                width: 1280,
+                height: 720
+            });
+
+            camera.start();
+        }
+
+        function onHandResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+
+                // Get index finger tip position (landmark 8) for cursor control
+                const fingerTip = landmarks[8];
+                game.handPosition.x = (1 - fingerTip.x) * canvas.width; // Mirror x
+                game.handPosition.y = fingerTip.y * canvas.height;
+
+                game.handDetected = true;
+                document.getElementById('handStatus').textContent = 'HAND: DETECTED';
+                document.getElementById('handStatus').classList.remove('disconnected');
+
+                // Improved hand closed gesture detection
+                // Check if fingers are curled by comparing fingertips to knuckles
+
+                // Index finger: compare tip (8) to PIP joint (6)
+                const indexTip = landmarks[8];
+                const indexPIP = landmarks[6];
+                const indexMCP = landmarks[5]; // knuckle
+
+                // Middle finger: compare tip (12) to PIP joint (10)
+                const middleTip = landmarks[12];
+                const middlePIP = landmarks[10];
+                const middleMCP = landmarks[9]; // knuckle
+
+                // Ring finger: compare tip (16) to PIP joint (14)
+                const ringTip = landmarks[16];
+                const ringPIP = landmarks[14];
+                const ringMCP = landmarks[13]; // knuckle
+
+                // Thumb: compare tip (4) to IP joint (3)
+                const thumbTip = landmarks[4];
+                const thumbIP = landmarks[3];
+                const thumbMCP = landmarks[2];
+
+                const palmBase = landmarks[0];
+
+                // Check if each finger is curled (tip is closer to palm than knuckle)
+                const indexCurled = Math.hypot(indexTip.x - palmBase.x, indexTip.y - palmBase.y) <
+                    Math.hypot(indexMCP.x - palmBase.x, indexMCP.y - palmBase.y);
+                const middleCurled = Math.hypot(middleTip.x - palmBase.x, middleTip.y - palmBase.y) <
+                    Math.hypot(middleMCP.x - palmBase.x, middleMCP.y - palmBase.y);
+                const ringCurled = Math.hypot(ringTip.x - palmBase.x, ringTip.y - palmBase.y) <
+                    Math.hypot(ringMCP.x - palmBase.x, ringMCP.y - palmBase.y);
+                const thumbCurled = Math.hypot(thumbTip.x - palmBase.x, thumbTip.y - palmBase.y) <
+                    Math.hypot(thumbMCP.x - palmBase.x, thumbMCP.y - palmBase.y) * 1.1; // thumb needs less curl
+
+                // Hand is closed if at least 3 fingers are curled
+                const curledCount = [indexCurled, middleCurled, ringCurled, thumbCurled].filter(Boolean).length;
+                game.isHandClosed = curledCount >= 3;
+
+                // Update hand status display to show gesture state
+                if (game.handDetected) {
+                    document.getElementById('handStatus').textContent =
+                        game.isHandClosed ? 'HAND: CLOSED (SHOOTING!)' : 'HAND: OPEN (READY)';
+                }
+
+                // Trigger shoot on hand close (edge detection)
+                if (game.isHandClosed && !game.prevHandClosed) {
+                    game.shoot();
+                }
+
+                game.prevHandClosed = game.isHandClosed;
+            } else {
+                game.handDetected = false;
+                document.getElementById('handStatus').textContent = 'HAND: NOT DETECTED';
+                document.getElementById('handStatus').classList.add('disconnected');
+            }
+        }
+
+        // Initialize
+        setupHandTracking().then(() => {
+            document.getElementById('loading').classList.add('hidden');
+            document.getElementById('startScreen').classList.remove('hidden');
+            game.state = 'MENU';
+        }).catch(err => {
+            console.error('Hand tracking initialization failed:', err);
+            document.getElementById('loading').textContent = 'Error loading hand tracking. Please refresh.';
+        });
+
+        // Game loop
+        function gameLoop() {
+            if (game.state === 'PLAYING') {
+                game.update();
+            }
+            game.draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        gameLoop();
+    </script>
+</body>
+
+</html>
